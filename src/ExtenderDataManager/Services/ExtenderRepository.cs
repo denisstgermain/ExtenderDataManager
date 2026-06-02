@@ -97,6 +97,29 @@ ORDER BY ORDINAL_POSITION";
             }
         }
 
+        // Vérifie que les tables Extender essentielles existent dans la BD connectée.
+        // Renvoie la liste des tables MANQUANTES (vide si tout est OK).
+        // Pre-flight check : empêche d'ouvrir MainForm sur une compagnie sans Extender.
+        public List<string> CheckExtenderInstall()
+        {
+            var required = new[] { Schema.TableWindows, Schema.TableForms, Schema.TableFields, Schema.TableLists, Schema.TableListItems };
+            var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            var prms = required.Select((_, i) => "@t" + i).ToList();
+            var sql = "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME IN (" + string.Join(",", prms) + ")";
+            using (var cn = new SqlConnection(_connectionString))
+            using (var cmd = new SqlCommand(sql, cn))
+            {
+                for (int i = 0; i < required.Length; i++) cmd.Parameters.AddWithValue(prms[i], required[i]);
+                cn.Open();
+                using (var rd = cmd.ExecuteReader())
+                {
+                    while (rd.Read()) found.Add(rd.GetString(0));
+                }
+            }
+            return required.Where(t => !found.Contains(t)).ToList();
+        }
+
         public void InitFormSchema()
         {
             FormSchema = new FormSchemaIntrospector(_connectionString).Introspect();

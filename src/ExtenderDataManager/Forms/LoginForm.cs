@@ -212,7 +212,18 @@ namespace ExtenderDataManager.Forms
                 Cursor = Cursors.WaitCursor;
                 var env = BuildEnvFromUi();
                 var cs = env.BuildConnectionString(_passwordBox.Text);
-                new ExtenderRepository(cs).TestConnection();
+                var repo = new ExtenderRepository(cs);
+                repo.TestConnection();
+
+                // Pre-flight : vérifier que les tables Extender existent dans la compagnie choisie.
+                var missing = repo.CheckExtenderInstall();
+                if (missing.Count > 0)
+                {
+                    _status.ForeColor = Color.DarkRed;
+                    _status.Text = $"Extender ne semble pas installé dans « {co.InterId} ». Tables manquantes : {string.Join(", ", missing)}.";
+                    return;
+                }
+
                 env.Save();
                 ConnectionString = cs;
                 DialogResult = DialogResult.OK;
