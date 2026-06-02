@@ -1,0 +1,28 @@
+# Build output
+bin/
+obj/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+
+# Rider / IntelliJ
+.idea/
+*.tmp.user
+
+# Claude Code (local config + cache)
+.claude/
+
+# OS
+~$*
+*.swp
+Thumbs.db
+.DS_Store
+
+# Tools cache (PdfExtract est un utilitaire one-shot)
+tools/PdfExtract/bin/
+tools/PdfExtract/obj/
+
+# Logs locaux
+*.log
