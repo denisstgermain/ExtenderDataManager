@@ -26,3 +26,6 @@ tools/PdfExtract/obj/
 
 # Logs locaux
 *.log
+
+# Archives de déploiement
+ExtenderDataManager_*.zip

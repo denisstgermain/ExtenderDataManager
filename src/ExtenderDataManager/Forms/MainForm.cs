@@ -265,7 +265,7 @@ namespace ExtenderDataManager.Forms
                     var fs = _repo.FormSchema;
                     if (fs != null && fs.AllColumns.Count > 0)
                     {
-                        AppendLog($"Schéma EXT01200 détecté ({fs.AllColumns.Count} colonnes). PrimaryId={fs.PrimaryIdColumn ?? "?"}, Description={fs.DescriptionColumn ?? "?"}, Secondary={fs.SecondaryIdColumn ?? "(none)"}");
+                        AppendLog($"Schéma EXT01200 détecté ({fs.AllColumns.Count} colonnes). PrimaryId={fs.PrimaryIdColumn ?? "?"}, Description={fs.DescriptionColumn ?? "?"}, Secondary={fs.SecondaryIdColumn ?? "(none)"}, UD_Form_Field_Desc={fs.UdFormFieldDescColumn ?? "(none)"}");
                     }
                 }
                 catch (Exception ex)

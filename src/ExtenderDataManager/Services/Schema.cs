@@ -93,7 +93,11 @@ namespace ExtenderDataManager.Services
         public const string SlotPrimaryId = "PrimaryId";
         public const string SlotDescription = "Description";
         public const string SlotSecondaryId = "SecondaryId";
+        public const string SlotUdFormFieldDesc = "UdFormFieldDesc"; // colonne descriptive UD_Form_Field_Desc (round-trip, non-clé)
         public static string SlotKey(int n) => "Key" + n; // n=1..5
+
+        // ---- EXT01200 : colonne descriptive optionnelle ----
+        public const string ColUdFormFieldDesc = "UD_Form_Field_Desc";
     }
 
     // Décrit le jeu de tables et la colonne d'ID pour une ressource Extender (Window ou Form).
@@ -139,6 +143,8 @@ namespace ExtenderDataManager.Services
         public string DescriptionColumn;
         // Colonne de EXT01200 stockant le Secondary ID. Null si non utilisé/non détecté.
         public string SecondaryIdColumn;
+        // Colonne descriptive UD_Form_Field_Desc. Null si absente de cette install.
+        public string UdFormFieldDescColumn;
 
         // Toutes les colonnes brutes détectées dans EXT01200 (pour debug / log).
         public List<string> AllColumns = new List<string>();

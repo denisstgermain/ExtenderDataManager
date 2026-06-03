@@ -107,6 +107,16 @@ Le PDF eOne 2013 ne documente que `Extender_Record_ID`, `Extender_Form_ID`, `NOT
 
 **Solution** : `FormSchemaIntrospector` interroge `INFORMATION_SCHEMA.COLUMNS` au démarrage pour détecter les colonnes Primary ID / Description / Secondary ID par heuristique sur le nom. Voir `FormSchemaIntrospector.cs`.
 
+### 10. `UD_Form_Field_Desc` — colonne descriptive round-trip, jamais une clé
+
+Certaines installs EXT01200 ont une colonne `UD_Form_Field_Desc` (`NOT NULL`, non documentée). Avant, l'auto-fill (cf. point 2) la remplissait silencieusement avec `""` : elle n'apparaissait ni à l'export ni à la ré-import, et sa valeur réelle était perdue.
+
+**Solution** : `FormSchemaIntrospector` la détecte (match exact sur le nom, retirée des candidats avant les heuristiques Primary/Description/Secondary pour éviter toute confusion). `GetForms` l'expose alors comme slot d'en-tête supplémentaire :
+- **round-trip** : exportée comme colonne Excel, éditable, ré-écrite telle quelle à l'import (INSERT **et** UPDATE), comme tout slot header.
+- **jamais une clé** : marquée `IsKey = false`. `FindExistingByKeys` ignore les slots non-clés, donc deux records identiques sur leurs clés mais différents sur cette description ne sont pas dédupliqués dessus.
+
+Le flag `HeaderSlot.IsKey` (défaut `true`) généralise ce cas : tout futur slot purement descriptif peut être ajouté sans polluer la recherche de doublons. Si la colonne est absente d'une install, `UdFormFieldDescColumn` reste `null` et aucun slot n'est ajouté (aucune régression). Voir `Schema.SlotUdFormFieldDesc`, `FormSchemaInfo.UdFormFieldDescColumn`, et le bloc slot dans `ExtenderRepository.GetForms`.
+
 ---
 
 ## Stratégie d'auto-fill (robustesse aux schémas variables)

@@ -93,6 +93,10 @@ namespace ExtenderDataManager.Models
         // Nom de la colonne SQL dans la table Records qui stocke ce slot.
         public string StorageColumn { get; set; }
         public bool Required { get; set; }
+        // true = ce slot identifie l'enregistrement (entre dans FindExistingByKeys).
+        // false = slot purement descriptif : exporté et ré-importé (round-trip) mais
+        // jamais utilisé pour retrouver un record existant (ex : UD_Form_Field_Desc).
+        public bool IsKey { get; set; } = true;
     }
 
     public class ExtenderResource

@@ -39,6 +39,13 @@ namespace ExtenderDataManager.Services
 
             var candidates = info.AllColumns.Where(c => !excludedByName.Contains(c)).ToList();
 
+            // UD_Form_Field_Desc : colonne descriptive (match exact sur le nom). Détectée en
+            // premier et retirée des candidats pour qu'elle ne soit jamais confondue avec un
+            // slot Primary/Description/Secondary par les heuristiques ci-dessous.
+            info.UdFormFieldDescColumn = candidates.FirstOrDefault(
+                c => string.Equals(c, Schema.ColUdFormFieldDesc, StringComparison.OrdinalIgnoreCase));
+            if (info.UdFormFieldDescColumn != null) candidates.Remove(info.UdFormFieldDescColumn);
+
             // Heuristiques de détection (case-insensitive) :
             // - Description : colonne contenant "Description" mais sans "_ID" / "ID" final
             // - Primary ID  : colonne contenant "ID" et "Form" ou commençant par "Extender_Form" (hors Form_ID), ou la première colonne ID restante

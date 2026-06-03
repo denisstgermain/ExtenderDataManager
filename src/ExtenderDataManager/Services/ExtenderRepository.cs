@@ -246,6 +246,20 @@ ORDER BY {Schema.ColFormId}";
                             });
                         }
 
+                        // Colonne descriptive UD_Form_Field_Desc : round-trip (export + ré-import)
+                        // mais jamais une clé (IsKey = false) — exclue de FindExistingByKeys.
+                        if (!string.IsNullOrEmpty(FormSchema.UdFormFieldDescColumn))
+                        {
+                            res.HeaderSlots.Add(new HeaderSlot
+                            {
+                                SlotName = Schema.SlotUdFormFieldDesc,
+                                Prompt = FormSchema.UdFormFieldDescColumn,
+                                StorageColumn = FormSchema.UdFormFieldDescColumn,
+                                Required = false,
+                                IsKey = false
+                            });
+                        }
+
                         list.Add(res);
                     }
                 }
@@ -647,6 +661,7 @@ WHERE r.{tables.IdColumn} = @resourceId
                 bool atLeastOne = false;
                 foreach (var slot in resource.HeaderSlots)
                 {
+                    if (!slot.IsKey) continue; // slots descriptifs (UD_Form_Field_Desc) exclus de la recherche
                     if (string.IsNullOrEmpty(slot.StorageColumn)) continue;
                     var p = "@h" + (idx++);
                     conds.Add($"{slot.StorageColumn} = {p}");
