@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace ExtenderDataManager.Services
@@ -98,6 +99,11 @@ namespace ExtenderDataManager.Services
 
         // ---- EXT01200 : colonne descriptive optionnelle ----
         public const string ColUdFormFieldDesc = "UD_Form_Field_Desc";
+
+        // ---- Conventions GP / eOne (valeurs auparavant codées en dur) ----
+        public const int ListItemSequenceStep = 16384;   // marge d'insertion LNITMSEQ entre items de liste (convention GP)
+        public const int DefaultFieldSlotCount = 15;      // nb de slots Extender_Field_IDs si l'introspection n'a rien trouvé
+        public static readonly DateTime GpSentinelDate = new DateTime(1900, 1, 1); // date/heure sentinelle GP (datetime non null)
     }
 
     // Décrit le jeu de tables et la colonne d'ID pour une ressource Extender (Window ou Form).

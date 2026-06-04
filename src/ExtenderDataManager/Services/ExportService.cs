@@ -248,7 +248,7 @@ namespace ExtenderDataManager.Services
             Dictionary<int, string> listSheetNames)
         {
             int col = 1;
-            ws.Cell(1, col++).Value = "Extender_Record_ID";
+            ws.Cell(1, col++).Value = Schema.ColRecordId;
             foreach (var slot in resource.HeaderSlots)
                 ws.Cell(1, col++).Value = slot.Prompt;
             foreach (var f in fields)

@@ -46,7 +46,7 @@ namespace ExtenderDataManager.Services
 
         public static List<string> BuildExpectedHeaders(ExtenderResource resource, List<ExtenderField> fields)
         {
-            var expected = new List<string> { "Extender_Record_ID" };
+            var expected = new List<string> { Schema.ColRecordId };
             foreach (var slot in resource.HeaderSlots)
                 expected.Add(slot.Prompt ?? "");
             foreach (var f in fields)

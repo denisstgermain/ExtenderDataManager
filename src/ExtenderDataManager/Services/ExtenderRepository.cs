@@ -71,7 +71,7 @@ ORDER BY ORDINAL_POSITION";
         {
             var t = c.DataType ?? "";
             if (t.Contains("char") || t.Contains("text")) return "";
-            if (t == "datetime" || t == "datetime2" || t == "smalldatetime" || t == "date") return new DateTime(1900, 1, 1);
+            if (t == "datetime" || t == "datetime2" || t == "smalldatetime" || t == "date") return Schema.GpSentinelDate;
             if (t == "time") return TimeSpan.Zero;
             if (t == "bit") return 0;
             if (t == "uniqueidentifier") return Guid.Empty;
@@ -340,13 +340,13 @@ ORDER BY {Schema.ColFieldId}";
             var cols = new List<string>();
             int col1Count = resource.Type == ResourceType.Form && FormSchema != null && FormSchema.FieldIdsColumn1Count > 0
                 ? FormSchema.FieldIdsColumn1Count
-                : 15;
+                : Schema.DefaultFieldSlotCount;
             for (int i = 1; i <= col1Count; i++) cols.Add("Extender_Field_IDs_" + i);
 
             // Forms ont une deuxième colonne de champs Extender_Field_IDs_2_N.
             if (resource.Type == ResourceType.Form)
             {
-                int col2Count = FormSchema != null && FormSchema.FieldIdsColumn2Count > 0 ? FormSchema.FieldIdsColumn2Count : 15;
+                int col2Count = FormSchema != null && FormSchema.FieldIdsColumn2Count > 0 ? FormSchema.FieldIdsColumn2Count : Schema.DefaultFieldSlotCount;
                 for (int i = 1; i <= col2Count; i++) cols.Add("Extender_Field_IDs_2_" + i);
             }
 
@@ -411,7 +411,7 @@ WHERE {Schema.ColListId} = @lid";
                     // Récupère la prochaine LNITMSEQ pour la liste.
                     int nextSeq;
                     using (var cmd = new SqlCommand(
-                        $"SELECT ISNULL(MAX({Schema.ColListItemSequence}), 0) + 16384 FROM {Schema.TableListItems} WHERE {Schema.ColListId} = @lid",
+                        $"SELECT ISNULL(MAX({Schema.ColListItemSequence}), 0) + {Schema.ListItemSequenceStep} FROM {Schema.TableListItems} WHERE {Schema.ColListId} = @lid",
                         cn, tx))
                     {
                         cmd.Parameters.AddWithValue("@lid", listId);
@@ -803,7 +803,7 @@ FROM (
                 case ExtenderValueTable.Date:
                     table = tables.Dates;
                     valueCol = Schema.ColDateValue;
-                    dbValue = value is DateTime dt ? (object)dt.Date : new DateTime(1900, 1, 1);
+                    dbValue = value is DateTime dt ? (object)dt.Date : Schema.GpSentinelDate;
                     break;
 
                 case ExtenderValueTable.Number:
@@ -816,10 +816,10 @@ FROM (
                     table = tables.Times;
                     valueCol = Schema.ColTimeValue;
                     var ts = value is TimeSpan span
-                        ? new DateTime(1900, 1, 1).Add(span)
+                        ? Schema.GpSentinelDate.Add(span)
                         : value is DateTime dtv
-                            ? new DateTime(1900, 1, 1, dtv.Hour, dtv.Minute, dtv.Second)
-                            : new DateTime(1900, 1, 1);
+                            ? Schema.GpSentinelDate.Add(new TimeSpan(dtv.Hour, dtv.Minute, dtv.Second))
+                            : Schema.GpSentinelDate;
                     dbValue = ts;
                     break;
 

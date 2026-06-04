@@ -71,7 +71,14 @@ namespace ExtenderDataManager.Services
                     {
                         if (string.IsNullOrEmpty(h)) continue;
                         try { row.Values[h] = csv.GetField(h)?.Trim() ?? ""; }
-                        catch { row.Values[h] = ""; }
+                        catch (Exception ex)
+                        {
+                            // Ne pas blanchir en silence : signaler la cellule illisible pour que
+                            // le moteur d'import / l'aperçu remonte une erreur de ligne visible.
+                            row.Values[h] = "";
+                            row.ReadError = (string.IsNullOrEmpty(row.ReadError) ? "" : row.ReadError + " ; ")
+                                + $"colonne « {h} » illisible : {ex.Message}";
+                        }
                     }
                     yield return row;
                 }
@@ -97,7 +104,7 @@ namespace ExtenderDataManager.Services
         public List<string> Headers { get; } = new List<string>();
 
         // Noms de feuilles à ignorer (gérées par l'app) — peu importe la casse.
-        private static readonly string[] ReservedSheets = { "Instructions", "_Snapshot" };
+        private static readonly string[] ReservedSheets = { ExportService.InstructionsSheetName, ExportService.SnapshotSheetName };
 
         public XlsxFileReader(string path)
         {

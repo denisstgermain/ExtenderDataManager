@@ -44,6 +44,16 @@ namespace ExtenderDataManager.Models
         Form = 2
     }
 
+    // String_Format dans EXT20010 — contrôle la validation/normalisation des champs string.
+    public enum StringFormat
+    {
+        None = 1,
+        Numeric = 2,            // chiffres uniquement
+        Uppercase = 3,          // forcé en majuscules
+        Alphanumeric = 4,       // lettres + chiffres
+        AlphanumericUpper = 5   // lettres + chiffres, forcé en majuscules
+    }
+
     public static class ExtenderFieldTypeExtensions
     {
         public static ExtenderValueTable GetValueTable(this ExtenderFieldType t)
@@ -179,6 +189,9 @@ namespace ExtenderDataManager.Models
     {
         public int RowNumber { get; set; }
         public Dictionary<string, string> Values { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // Non-null si une ou plusieurs cellules n'ont pas pu être lues (ex: champ CSV illisible).
+        // Le moteur d'import / diff transforme ça en erreur de ligne visible au lieu de blanchir en silence.
+        public string ReadError { get; set; }
     }
 
     public class ImportError

@@ -469,7 +469,7 @@ namespace ExtenderDataManager.Forms
             if (_currentReader != null)
             {
                 var idCol = _currentReader.Headers.FirstOrDefault(h =>
-                    string.Equals(h?.Trim(), "Extender_Record_ID", StringComparison.OrdinalIgnoreCase));
+                    string.Equals(h?.Trim(), Schema.ColRecordId, StringComparison.OrdinalIgnoreCase));
                 if (!string.IsNullOrEmpty(idCol)) m.RecordIdColumn = idCol;
             }
             return m;
@@ -817,7 +817,7 @@ namespace ExtenderDataManager.Forms
             if (_currentReader != null)
             {
                 var idCol = _currentReader.Headers.FirstOrDefault(h =>
-                    string.Equals(h?.Trim(), "Extender_Record_ID", StringComparison.OrdinalIgnoreCase));
+                    string.Equals(h?.Trim(), Schema.ColRecordId, StringComparison.OrdinalIgnoreCase));
                 if (!string.IsNullOrEmpty(idCol))
                     AppendLog($"  Colonne « {idCol} » détectée → mode MIXTE (UPDATE possible).");
             }

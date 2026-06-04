@@ -36,7 +36,7 @@ Outil Windows d'import/export Excel pour les **fenêtres et formulaires eOne Ext
 
 ## Installation rapide (ZIP de déploiement)
 
-1. Télécharger `dist/ExtenderDataManager-0.1.0.zip`
+1. Télécharger le ZIP de la [dernière release](https://github.com/denisstgermain/ExtenderDataManager/releases/latest) (ou `dist/ExtenderDataManager-0.1.2.zip`)
 2. Dézipper dans un dossier en lecture/écriture (ex: `C:\Apps\ExtenderDataManager\`)
    > Éviter `C:\Program Files\` — le `.env` y serait en lecture seule, les préférences ne se sauveraient pas
 3. Double-cliquer sur `ExtenderDataManager.exe`
@@ -146,7 +146,7 @@ src/ExtenderDataManager/
 
 ## Statut
 
-V0.1.0 — première version publique. L'app est fonctionnellement complète pour le cycle import/export sur fenêtres et formulaires Extender standards. Les lignes de détail (`EXT01210-14` / `EXT01210-14`) ne sont pas supportées en V1.
+V0.1.2 — l'app est fonctionnellement complète pour le cycle import/export sur fenêtres et formulaires Extender standards. La validation/normalisation des valeurs (format, longueur, arrondi, résolution des listes) est désormais partagée entre l'aperçu et l'écriture réelle via `ValueConverter`, garantissant que l'aperçu reflète exactement ce qui sera écrit en BD. Les lignes de détail (`EXT01210-14`) ne sont pas supportées en V1.
 
 ---
 

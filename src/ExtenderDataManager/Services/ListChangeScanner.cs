@@ -47,7 +47,7 @@ namespace ExtenderDataManager.Services
 
                 foreach (var ws in wb.Worksheets)
                 {
-                    if (string.Equals(ws.Name, "_ListsSnapshot", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (string.Equals(ws.Name, ExportService.ListsSnapshotSheetName, StringComparison.OrdinalIgnoreCase)) continue;
                     var rows = ReadListSheet(ws);
                     if (rows.Count == 0) continue;
 
@@ -134,7 +134,7 @@ namespace ExtenderDataManager.Services
         private static Dictionary<(int listId, int itemId), string> ReadListsSnapshot(XLWorkbook wb)
         {
             var ws = wb.Worksheets.FirstOrDefault(w =>
-                string.Equals(w.Name, "_ListsSnapshot", StringComparison.OrdinalIgnoreCase));
+                string.Equals(w.Name, ExportService.ListsSnapshotSheetName, StringComparison.OrdinalIgnoreCase));
             if (ws == null) return null;
 
             var h1 = (ws.Cell(1, 1).GetString() ?? "").Trim();

@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
-using System.Text.RegularExpressions;
 using ExtenderDataManager.Models;
 
 namespace ExtenderDataManager.Services
@@ -10,12 +8,12 @@ namespace ExtenderDataManager.Services
     public class ImportEngine
     {
         private readonly ExtenderRepository _repo;
-        private readonly Dictionary<int, Dictionary<string, int>> _listCache
-            = new Dictionary<int, Dictionary<string, int>>();
+        private readonly ValueConverter _converter;
 
         public ImportEngine(ExtenderRepository repo)
         {
             _repo = repo;
+            _converter = new ValueConverter(repo);
         }
 
         public ImportResult Run(
@@ -33,9 +31,19 @@ namespace ExtenderDataManager.Services
             {
                 rowNum++;
 
+                // Cellule(s) illisible(s) au parsing du fichier → erreur de ligne visible (jamais
+                // de blanc silencieux). Traité avant le skip-snapshot pour ne pas masquer une ligne corrompue.
+                if (!string.IsNullOrEmpty(row.ReadError))
+                {
+                    result.TotalRows++;
+                    result.Errors.Add(new ImportError { RowNumber = row.RowNumber, Message = row.ReadError });
+                    onProgress?.Invoke(rowNum, $"Ligne {row.RowNumber} : ERREUR — {row.ReadError}");
+                    continue;
+                }
+
                 // Skip silencieux les rangs identiques au snapshot (no-op) —
                 // ils ne comptent pas comme « lignes à importer » et ne polluent pas le log.
-                var idForSkipCheck = TryGetRecordId(row, mapping);
+                var idForSkipCheck = TryGetRecordId(row, mapping, out _);
                 if (idForSkipCheck.HasValue && SnapshotReader.IsRowUnchanged(row, snapshot, idForSkipCheck.Value))
                     continue;
 
@@ -43,6 +51,17 @@ namespace ExtenderDataManager.Services
 
                 try
                 {
+                    // Record_ID : vide → INSERT ; entier > 0 → UPDATE ; non vide mais invalide → erreur
+                    // (sinon on créerait silencieusement un doublon au lieu de mettre à jour).
+                    var existingId = TryGetRecordId(row, mapping, out var recordIdInvalid);
+                    if (recordIdInvalid)
+                    {
+                        row.Values.TryGetValue(mapping.RecordIdColumn, out var ridRaw);
+                        throw new ImportFieldException(mapping.RecordIdColumn, Schema.ColRecordId, ridRaw,
+                            $"Extender_Record_ID « {ridRaw} » invalide : laisser la cellule VIDE pour un nouvel " +
+                            "enregistrement, ou indiquer un entier positif existant pour une mise à jour.");
+                    }
+
                     var headerValues = BuildHeaderValues(row, mapping, resource);
                     var values = BuildValues(row, mapping, fields);
 
@@ -55,7 +74,6 @@ namespace ExtenderDataManager.Services
                             "Champ(s) requis manquant(s) : " + string.Join(", ", missing.Select(m => m.FieldName)));
                     }
 
-                    var existingId = TryGetRecordId(row, mapping);
                     if (existingId.HasValue)
                     {
                         _repo.UpdateRecord(resource, existingId.Value, headerValues, values);
@@ -95,12 +113,16 @@ namespace ExtenderDataManager.Services
             return result;
         }
 
-        private static int? TryGetRecordId(ImportRow row, ImportMapping mapping)
+        // Record_ID : null si colonne absente / cellule vide (→ INSERT) ; entier > 0 (→ UPDATE) ;
+        // invalid=true si la cellule est non vide mais n'est pas un entier positif (→ erreur de ligne).
+        private static int? TryGetRecordId(ImportRow row, ImportMapping mapping, out bool invalid)
         {
+            invalid = false;
             if (string.IsNullOrEmpty(mapping.RecordIdColumn)) return null;
             if (!row.Values.TryGetValue(mapping.RecordIdColumn, out var raw)) return null;
             if (string.IsNullOrWhiteSpace(raw)) return null;
             if (int.TryParse(raw.Trim(), out var id) && id > 0) return id;
+            invalid = true;
             return null;
         }
 
@@ -131,7 +153,7 @@ namespace ExtenderDataManager.Services
                 if (!row.Values.TryGetValue(col, out var raw) || string.IsNullOrWhiteSpace(raw)) continue;
 
                 object converted;
-                try { converted = ConvertValue(field, raw); }
+                try { converted = _converter.Convert(field, raw); }
                 catch (ImportFieldException fex)
                 {
                     // Compléter le contexte si l'exception n'a pas encore le file column.
@@ -150,137 +172,6 @@ namespace ExtenderDataManager.Services
             }
 
             return result;
-        }
-
-        private object ConvertValue(ExtenderField field, string raw)
-        {
-            raw = raw.Trim();
-            if (raw.Length == 0) return null;
-
-            // List : traduction texte → Extender_List_Item_ID.
-            if (field.FieldType == ExtenderFieldType.List && field.ExtenderListId > 0)
-            {
-                var map = GetListMap(field.ExtenderListId);
-                if (map.TryGetValue(raw, out var id)) return (decimal)id;
-                if (int.TryParse(raw, out var asId) && map.Values.Contains(asId)) return (decimal)asId;
-                throw new FormatException(
-                    $"Valeur « {raw} » introuvable dans la liste Extender #{field.ExtenderListId}");
-            }
-
-            switch (field.FieldType.GetValueTable())
-            {
-                case ExtenderValueTable.String:
-                    return ProcessStringValue(field, raw);
-
-                case ExtenderValueTable.Number:
-                    return ProcessNumberValue(field, raw);
-
-                case ExtenderValueTable.Date:
-                    {
-                        if (DateTime.TryParse(raw, CultureInfo.CurrentCulture, DateTimeStyles.AssumeLocal, out var dt)) return dt.Date;
-                        if (DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out dt)) return dt.Date;
-                        if (DateTime.TryParseExact(raw, new[] { "yyyy-MM-dd", "yyyy-MM-dd HH:mm:ss", "dd/MM/yyyy", "MM/dd/yyyy" },
-                                CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out dt)) return dt.Date;
-                        throw new FormatException($"« {raw} » n'est pas une date valide");
-                    }
-
-                case ExtenderValueTable.Time:
-                    {
-                        if (TimeSpan.TryParse(raw, CultureInfo.InvariantCulture, out var ts)) return ts;
-                        if (DateTime.TryParse(raw, CultureInfo.CurrentCulture, DateTimeStyles.AssumeLocal, out var dt))
-                            return dt.TimeOfDay;
-                        throw new FormatException($"« {raw} » n'est pas une heure valide");
-                    }
-
-                default:
-                    return null;
-            }
-        }
-
-        // ---- Validation enrichie : strings ----
-        private static string ProcessStringValue(ExtenderField field, string raw)
-        {
-            // 1) String_Format (Numeric/Uppercase/Alphanumeric/etc.)
-            switch (field.StringFormat)
-            {
-                case 2: // Numeric Only
-                    if (!Regex.IsMatch(raw, @"^[0-9]*$"))
-                        throw new FormatException($"« {raw} » ne respecte pas le format Numeric Only");
-                    break;
-                case 3: // Uppercase Only
-                    raw = raw.ToUpperInvariant();
-                    break;
-                case 4: // Alphanumeric Only
-                    if (!Regex.IsMatch(raw, @"^[A-Za-z0-9]*$"))
-                        throw new FormatException($"« {raw} » ne respecte pas le format Alphanumeric Only");
-                    break;
-                case 5: // Alphanumeric Uppercase Only
-                    raw = raw.ToUpperInvariant();
-                    if (!Regex.IsMatch(raw, @"^[A-Z0-9]*$"))
-                        throw new FormatException($"« {raw} » ne respecte pas le format Alphanumeric Uppercase");
-                    break;
-            }
-
-            // 2) Longueur max
-            int limit;
-            if (field.FieldType == ExtenderFieldType.ShortString && field.MaxCharacters > 0)
-                limit = field.MaxCharacters;
-            else
-                limit = 255;
-
-            if (raw.Length > limit)
-                throw new FormatException($"longueur {raw.Length} > max {limit}");
-
-            return raw;
-        }
-
-        // ---- Validation enrichie : nombres (Currency, Number, Percentage, Quantity, Checkbox) ----
-        private static object ProcessNumberValue(ExtenderField field, string raw)
-        {
-            if (field.FieldType == ExtenderFieldType.Checkbox)
-                return ParseCheckbox(raw);
-
-            decimal d;
-            if (!decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out d)
-                && !decimal.TryParse(raw, NumberStyles.Number, CultureInfo.CurrentCulture, out d)
-                && !decimal.TryParse(raw.Replace(',', '.'), NumberStyles.Number, CultureInfo.InvariantCulture, out d))
-            {
-                throw new FormatException($"« {raw} » n'est pas un nombre valide");
-            }
-
-            // Arrondi selon DECPLCUR si configuré.
-            if (field.DecimalPlaces > 0 && field.DecimalPlaces < 28)
-                d = Math.Round(d, field.DecimalPlaces, MidpointRounding.AwayFromZero);
-
-            return d;
-        }
-
-        private static decimal ParseCheckbox(string raw)
-        {
-            switch (raw.Trim().ToLowerInvariant())
-            {
-                case "1": case "true": case "vrai": case "oui": case "yes": case "x": return 1m;
-                case "0": case "false": case "faux": case "non": case "no": case "": return 0m;
-                default:
-                    if (decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out var d)) return d != 0 ? 1m : 0m;
-                    throw new FormatException($"« {raw} » n'est pas une valeur booléenne valide");
-            }
-        }
-
-        private Dictionary<string, int> GetListMap(int listId)
-        {
-            if (_listCache.TryGetValue(listId, out var cached)) return cached;
-
-            var items = _repo.GetListItems(listId);
-            var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            foreach (var v in items)
-            {
-                if (!string.IsNullOrEmpty(v.DisplayValue))
-                    map[v.DisplayValue] = v.ItemId;
-                map[v.ItemId.ToString()] = v.ItemId;
-            }
-            _listCache[listId] = map;
-            return map;
         }
     }
 

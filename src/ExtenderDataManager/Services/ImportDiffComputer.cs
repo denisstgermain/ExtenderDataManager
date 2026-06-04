@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using ExtenderDataManager.Models;
 
@@ -11,12 +10,12 @@ namespace ExtenderDataManager.Services
     public class ImportDiffComputer
     {
         private readonly ExtenderRepository _repo;
-        private readonly Dictionary<int, Dictionary<string, int>> _listMapsByText = new Dictionary<int, Dictionary<string, int>>();
-        private readonly Dictionary<int, Dictionary<int, string>> _listMapsById = new Dictionary<int, Dictionary<int, string>>();
+        private readonly ValueConverter _converter;
 
         public ImportDiffComputer(ExtenderRepository repo)
         {
             _repo = repo;
+            _converter = new ValueConverter(repo);
         }
 
         public List<RecordChange> Compute(
@@ -38,10 +37,23 @@ namespace ExtenderDataManager.Services
                 var change = new RecordChange { RowNumber = row.RowNumber };
                 try
                 {
+                    // Cellule(s) illisible(s) au parsing du fichier → erreur de ligne visible.
+                    if (!string.IsNullOrEmpty(row.ReadError))
+                        throw new FormatException(row.ReadError);
+
                     var fileHeaderValues = BuildHeaderValuesFromRow(row, mapping, resource);
                     change.KeyDisplay = BuildKeyDisplay(resource, fileHeaderValues);
 
-                    int? recordId = TryGetRecordId(row, mapping);
+                    // Record_ID : vide → INSERT ; entier > 0 → UPDATE ; non vide invalide → erreur
+                    // (même règle que ImportEngine pour que l'aperçu reflète l'import réel).
+                    int? recordId = TryGetRecordId(row, mapping, out var recordIdInvalid);
+                    if (recordIdInvalid)
+                    {
+                        row.Values.TryGetValue(mapping.RecordIdColumn, out var ridRaw);
+                        throw new FormatException(
+                            $"Extender_Record_ID « {ridRaw} » invalide : laisser la cellule VIDE pour un nouvel " +
+                            "enregistrement, ou indiquer un entier positif existant pour une mise à jour.");
+                    }
                     if (recordId.HasValue) seenInFile.Add(recordId.Value);
 
                     if (recordId.HasValue && SnapshotReader.IsRowUnchanged(row, snapshot, recordId.Value))
@@ -133,22 +145,22 @@ namespace ExtenderDataManager.Services
                 if (string.IsNullOrWhiteSpace(raw)) continue;
 
                 object converted;
-                try { converted = ConvertValue(f, raw); }
+                try { converted = _converter.Convert(f, raw); }
                 catch (Exception ex)
                 {
                     change.Deltas.Add(new FieldDelta
                     {
                         IsHeader = false,
                         Name = f.FieldName,
-                        OldValue = FormatDbValue(dbRec.FieldValues.TryGetValue(f.FieldId, out var ov) ? ov : null, f),
+                        OldValue = _converter.FormatDbValue(dbRec.FieldValues.TryGetValue(f.FieldId, out var ov) ? ov : null, f),
                         NewValue = "[ERR: " + ex.Message + "] " + raw
                     });
                     continue;
                 }
                 if (converted == null) continue;
 
-                var oldFormatted = FormatDbValue(dbRec.FieldValues.TryGetValue(f.FieldId, out var dbVal) ? dbVal : null, f);
-                var newFormatted = FormatConvertedValue(converted, f);
+                var oldFormatted = _converter.FormatDbValue(dbRec.FieldValues.TryGetValue(f.FieldId, out var dbVal) ? dbVal : null, f);
+                var newFormatted = _converter.FormatConvertedValue(converted, f);
 
                 if (!string.Equals(oldFormatted.Trim(), newFormatted.Trim(), StringComparison.Ordinal))
                 {
@@ -188,7 +200,7 @@ namespace ExtenderDataManager.Services
                 if (string.IsNullOrWhiteSpace(raw)) continue;
 
                 object converted;
-                try { converted = ConvertValue(f, raw); }
+                try { converted = _converter.Convert(f, raw); }
                 catch (Exception ex)
                 {
                     change.Deltas.Add(new FieldDelta
@@ -207,17 +219,21 @@ namespace ExtenderDataManager.Services
                     IsHeader = false,
                     Name = f.FieldName,
                     OldValue = "",
-                    NewValue = FormatConvertedValue(converted, f)
+                    NewValue = _converter.FormatConvertedValue(converted, f)
                 });
             }
         }
 
-        private static int? TryGetRecordId(ImportRow row, ImportMapping mapping)
+        // Record_ID : null si colonne absente / cellule vide (→ INSERT) ; entier > 0 (→ UPDATE) ;
+        // invalid=true si la cellule est non vide mais n'est pas un entier positif (→ erreur de ligne).
+        private static int? TryGetRecordId(ImportRow row, ImportMapping mapping, out bool invalid)
         {
+            invalid = false;
             if (string.IsNullOrEmpty(mapping.RecordIdColumn)) return null;
             if (!row.Values.TryGetValue(mapping.RecordIdColumn, out var raw)) return null;
             if (string.IsNullOrWhiteSpace(raw)) return null;
             if (int.TryParse(raw.Trim(), out var id) && id > 0) return id;
+            invalid = true;
             return null;
         }
 
@@ -245,111 +261,6 @@ namespace ExtenderDataManager.Services
                 parts.Add($"{slot.Prompt}={v}");
             }
             return parts.Count == 0 ? "(sans clé)" : string.Join(" / ", parts);
-        }
-
-        // Conversion d'une valeur du fichier vers un objet typé — duplique la logique de ImportEngine.
-        // Réintégrer un jour, mais V1 c'est OK d'avoir 2 copies, c'est ~30 lignes.
-        private object ConvertValue(ExtenderField field, string raw)
-        {
-            raw = raw.Trim();
-            if (raw.Length == 0) return null;
-
-            if (field.FieldType == ExtenderFieldType.List && field.ExtenderListId > 0)
-            {
-                var map = GetListMapByText(field.ExtenderListId);
-                if (map.TryGetValue(raw, out var id)) return (decimal)id;
-                if (int.TryParse(raw, out var asId) && map.Values.Contains(asId)) return (decimal)asId;
-                throw new FormatException($"Valeur « {raw} » introuvable dans la liste #{field.ExtenderListId}");
-            }
-
-            switch (field.FieldType.GetValueTable())
-            {
-                case ExtenderValueTable.String: return raw;
-                case ExtenderValueTable.Number:
-                    if (field.FieldType == ExtenderFieldType.Checkbox)
-                    {
-                        var l = raw.ToLowerInvariant();
-                        if (l == "1" || l == "true" || l == "vrai" || l == "oui" || l == "yes" || l == "x") return 1m;
-                        return 0m;
-                    }
-                    if (decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out var d)) return d;
-                    if (decimal.TryParse(raw, NumberStyles.Number, CultureInfo.CurrentCulture, out d)) return d;
-                    if (decimal.TryParse(raw.Replace(',', '.'), NumberStyles.Number, CultureInfo.InvariantCulture, out d)) return d;
-                    throw new FormatException($"« {raw} » n'est pas un nombre");
-                case ExtenderValueTable.Date:
-                    if (DateTime.TryParse(raw, CultureInfo.CurrentCulture, DateTimeStyles.AssumeLocal, out var dt)) return dt.Date;
-                    if (DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out dt)) return dt.Date;
-                    throw new FormatException($"« {raw} » n'est pas une date");
-                case ExtenderValueTable.Time:
-                    if (TimeSpan.TryParse(raw, CultureInfo.InvariantCulture, out var ts)) return ts;
-                    if (DateTime.TryParse(raw, CultureInfo.CurrentCulture, DateTimeStyles.AssumeLocal, out var dtv)) return dtv.TimeOfDay;
-                    throw new FormatException($"« {raw} » n'est pas une heure");
-                default: return null;
-            }
-        }
-
-        // Formate une valeur lue depuis la BD pour affichage dans la grille de diff.
-        private string FormatDbValue(object value, ExtenderField field)
-        {
-            if (value == null) return "";
-
-            // List : résoudre l'ID vers le texte affiché.
-            if (field.FieldType == ExtenderFieldType.List && field.ExtenderListId > 0
-                && value is decimal listIdDec)
-            {
-                var map = GetListMapById(field.ExtenderListId);
-                if (map.TryGetValue((int)listIdDec, out var t)) return t;
-                return ((int)listIdDec).ToString();
-            }
-
-            if (field.FieldType == ExtenderFieldType.Checkbox && value is decimal cb)
-                return ((int)cb).ToString();
-
-            switch (field.FieldType.GetValueTable())
-            {
-                case ExtenderValueTable.Number:
-                    if (value is decimal d) return d.ToString(CultureInfo.InvariantCulture);
-                    return value.ToString();
-                case ExtenderValueTable.Date:
-                    if (value is DateTime dt) return dt.ToString("yyyy-MM-dd");
-                    return value.ToString();
-                case ExtenderValueTable.Time:
-                    if (value is DateTime dtv) return dtv.TimeOfDay.ToString(@"hh\:mm\:ss");
-                    if (value is TimeSpan ts) return ts.ToString(@"hh\:mm\:ss");
-                    return value.ToString();
-                default:
-                    return value.ToString() ?? "";
-            }
-        }
-
-        // Formate une valeur convertie depuis le fichier pour affichage symétrique au DB.
-        private string FormatConvertedValue(object value, ExtenderField field)
-        {
-            // Symétrique au FormatDbValue. Pour List la valeur convertie est l'ID, on traduit en texte.
-            return FormatDbValue(value, field);
-        }
-
-        private Dictionary<string, int> GetListMapByText(int listId)
-        {
-            if (_listMapsByText.TryGetValue(listId, out var cached)) return cached;
-            var items = _repo.GetListItems(listId);
-            var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            foreach (var v in items)
-            {
-                if (!string.IsNullOrEmpty(v.DisplayValue)) map[v.DisplayValue] = v.ItemId;
-                map[v.ItemId.ToString()] = v.ItemId;
-            }
-            _listMapsByText[listId] = map;
-            return map;
-        }
-
-        private Dictionary<int, string> GetListMapById(int listId)
-        {
-            if (_listMapsById.TryGetValue(listId, out var cached)) return cached;
-            var items = _repo.GetListItems(listId);
-            var map = items.ToDictionary(i => i.ItemId, i => i.DisplayValue ?? "");
-            _listMapsById[listId] = map;
-            return map;
         }
     }
 }
